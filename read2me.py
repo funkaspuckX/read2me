@@ -189,6 +189,32 @@ def apply_actor(state: dict, entry: tuple) -> None:
     )
 
 
+_voice = None
+_syn_config = SynthesisConfig(
+        volume=0.8,
+        normalize_audio=False,
+        )
+
+
+def speak(text: str) -> None:
+    """Speaks text aloud using the Piper voice, loading it lazily on first call."""
+    global _voice
+    if _voice is None:
+        _voice = PiperVoice.load("en_US-lessac-medium.onnx")
+    with sd.RawOutputStream(
+            samplerate=_voice.config.sample_rate,
+            channels=1,
+            dtype="int16"
+    ) as stream:
+        if hasattr(_voice, "synthesize_stream_raw"):
+            chunks = _voice.synthesize_stream_raw(text)
+        else:
+            chunks = _voice.synthesize(text, syn_config=_syn_config)
+        for chunk in chunks:
+            raw = chunk if isinstance(chunk, (bytes, bytearray)) else chunk.audio_int16_bytes
+            stream.write(raw)
+
+
 def run_endless_phrase_story() -> None:
     recent: deque[str] = deque(maxlen=16)
     state = {
@@ -202,16 +228,9 @@ def run_endless_phrase_story() -> None:
              "action", "revelation", "transition"]
     step = 0
 
-    voice = PiperVoice.load("en_US-lessac-medium.onnx")
-
-    syn_config = SynthesisConfig(
-            volume=0.8,
-            normalize_audio=False,
-            )
-
     opening = pick_fresh(OPENINGS, recent).format(**state)
     type_line(opening)
-    # speak(opening)  # uncomment to hear the opening aloud too
+    speak(opening)
 
     while True:
         beat = beats[step % len(beats)]
@@ -238,18 +257,7 @@ def run_endless_phrase_story() -> None:
 
         readme = template.format(**state)
         type_line(readme)
-        with sd.RawOutputStream(
-                samplerate=voice.config.sample_rate,
-                channels=1,
-                dtype="int16"
-        ) as stream:
-            if hasattr(voice, "synthesize_stream_raw"):
-                chunks = voice.synthesize_stream_raw(readme)
-            else:
-                chunks = voice.synthesize(readme, syn_config=syn_config)
-            for chunk in chunks:
-                raw = chunk if isinstance(chunk, (bytes, bytearray)) else chunk.audio_int16_bytes
-                stream.write(raw)
+        speak(readme)
 
 
 if __name__ == "__main__":
